@@ -102,9 +102,33 @@ fn apply_torrents(sidebar: &mut Sidebar, s: &Snapshot) {
 /// `packaging/mimamori-desktop.svg` at 64 px.
 const ICON: &[u8] = include_bytes!("../packaging/mimamori-desktop.png");
 
+const WINDOW: Size = Size::new(1280.0, 900.0);
+
+/// Whether the window fits on a screen of this logical size, with 100 px for its title bar and
+/// a taskbar.
+fn fits(screen: Size) -> bool {
+    screen.width >= WINDOW.width && screen.height >= WINDOW.height + 100.0
+}
+
+/// Opens the window in the middle of the screen, or maximised when it would not fit.
+fn open_window() -> (window::Id, Task<Message>) {
+    let (id, open) = window::open(window_settings());
+    let sized = open.then(|id| {
+        window::monitor_size(id).then(move |screen| {
+            if screen.is_some_and(|s| !fits(s)) {
+                window::maximize(id, true)
+            } else {
+                Task::none()
+            }
+        })
+    });
+    (id, sized)
+}
+
 fn window_settings() -> window::Settings {
     window::Settings {
-        size: Size::new(1280.0, 900.0),
+        size: WINDOW,
+        position: window::Position::Centered,
         icon: window::icon::from_file_data(ICON, None).ok(),
         // The desktop finds the window's name and icon through the desktop entry of this id.
         #[cfg(target_os = "linux")]
@@ -316,9 +340,9 @@ impl App {
         if let Some(id) = self.window {
             window::gain_focus(id)
         } else {
-            let (id, open) = window::open(window_settings());
+            let (id, open) = open_window();
             self.window = Some(id);
-            open.discard()
+            open
         }
     }
 
@@ -773,7 +797,7 @@ fn boot_with(parts: &Mutex<Option<Parts>>) -> (App, Task<Message>) {
         .ok()
         .and_then(|mut g| g.take())
         .expect("booted once");
-    let (id, open) = window::open(window_settings());
+    let (id, open) = open_window();
     let start = if setup_done {
         Route::UpNext
     } else {
@@ -803,10 +827,7 @@ fn boot_with(parts: &Mutex<Option<Parts>>) -> (App, Task<Message>) {
     // the library folder and the account, Up next its rows.
     let entered = app.enter();
     let update = app.check_update();
-    (
-        app,
-        Task::batch([open.discard(), counts, tray, entered, update]),
-    )
+    (app, Task::batch([open, counts, tray, entered, update]))
 }
 
 /// On Linux ksni runs on the tokio runtime, so it starts as a task.
