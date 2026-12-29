@@ -1,0 +1,29 @@
+# Temporary, for this branch only.
+name: Setup
+on:
+  push:
+    branches: [4-windows-setup]
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Pnakoryn/mimamori-desktop/releases/download/v0.1.0/mimamori-desktop-0.1.0-x86_64.exe -OutFile app.exe
+          Invoke-WebRequest https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-pc-windows-msvc.zip -OutFile mpv.zip
+          if ((Get-FileHash mpv.zip).Hash -ne '8dd69cbab079086765fa5d873c09513b2834b85d146c1301718a757e8c0595ef') { throw 'mpv: wrong checksum' }
+          Expand-Archive mpv.zip mpv
+          $mpv = (Get-ChildItem mpv -Recurse -Filter mpv.exe | Select-Object -First 1).FullName
+          scripts/setup-windows.ps1 -Exe (Resolve-Path app.exe) -Player $mpv -Shots shots
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup
+          path: shots/
+          retention-days: 7
