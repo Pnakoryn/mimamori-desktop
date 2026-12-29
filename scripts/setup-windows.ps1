@@ -50,6 +50,6 @@ function Click([int]$x, [int]$y) {
     Start-Sleep -Seconds 3
 }
 Save-Shot '1-login'
-$o = [Win32.Ui+POINT]::new(); [void][Win32.Ui]::ClientToScreen($app.MainWindowHandle, [ref]$o)
-Write-Output "content at $($o.X),$($o.Y)"
+Click 496 638 # Continue without an account
+Save-Shot '2-library'
 $app.Kill()
