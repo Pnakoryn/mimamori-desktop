@@ -1,0 +1,80 @@
+name: Trial
+
+on:
+  push:
+    branches: [release-0.1.1]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: rustup toolchain install
+
+      # The C runtime is linked in: a clean Windows has no vcruntime140.dll.
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Name the file
+        shell: bash
+        env:
+          TAG: v0.1.1
+        run: |
+          mkdir dist
+          cp target/x86_64-pc-windows-msvc/release/mimamori-desktop.exe "dist/mimamori-desktop-${TAG#v}-x86_64.exe"
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # On a machine of its own, which built nothing.
+  start-windows:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: app
+
+      - name: Start it
+        shell: pwsh
+        run: scripts/start-windows.ps1 -Exe (Get-Item app/*.exe).FullName -Shots shots
+
+      - name: Go through setup
+        shell: pwsh
+        run: scripts/setup-windows.ps1 -Exe (Get-Item app/*.exe).FullName -Shots shots
+
+      - name: Open it on small screens
+        shell: pwsh
+        run: scripts/window-windows.ps1 -Exe (Get-Item app/*.exe).FullName -Shots shots
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: shots/
+          retention-days: 30
