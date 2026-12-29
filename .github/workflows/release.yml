@@ -74,6 +74,10 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+      - name: Play in mpv and MPC-HC
+        shell: pwsh
+        run: scripts/players-windows.ps1 -Shots shots
+
       # The C runtime is linked in: a clean Windows has no vcruntime140.dll.
       - name: Build
         env:

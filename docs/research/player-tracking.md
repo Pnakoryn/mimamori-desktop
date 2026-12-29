@@ -235,6 +235,10 @@ Windows (from the mpv IPC docs, not tested):
 - **Commands:** `/command.html?wm_command=<id>`, for example 887 play, 888 pause and 890 stop.
 - **EOF and file changes** are inferred: the path changes, or the state is stopped with the
   position at or near the duration.
+- **Seen with MPC-HC 2.8.6 on Windows (2026-12-29):** `/webport` works with the web server off in
+  the settings. The page gives the long form of a short path (`RUNNER~1`). At the end of a file
+  MPC-HC pauses and stays open, so the end shows only when its window closes. A first start asks
+  about update checks and plays nothing until that is answered.
 - **Security:** there is **no authentication**. The only control is the "localhost only" setting
   (`WebServer.cpp`, `OnAccept`). The page also has a file browser. The app checks that
   `http://<LAN-IP>:<port>/variables.html` is **not** reachable, and warns the user if it is.

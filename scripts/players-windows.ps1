@@ -27,7 +27,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = @()
 foreach ($p in $players) {
     $zip = Join-Path $work "$($p.Kind).zip"
-    Invoke-WebRequest $p.Url -OutFile $zip
+    Invoke-WebRequest $p.Url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $p.Sha256) { throw "$($p.Kind): wrong checksum" }
     $dir = Join-Path $work $p.Kind
     Expand-Archive $zip $dir

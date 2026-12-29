@@ -7,4 +7,6 @@ The project moved here from a private Gitea server on 2026-12-29, without its hi
 - **The Windows app is built on Windows** with Microsoft's toolchain and the C runtime linked in, so a clean PC needs nothing installed. The cross-build with the GNU toolchain stays for tests under Wine (`scripts/test-windows.sh`).
 - **The icon** is a ready `.res` file that `build.rs` hands to the linker: no resource compiler and no new dependency.
 
-Not written yet, because they need a real Windows machine to develop against: going through setup by script, and playing a video in mpv and MPC-HC. Until they exist a person does both before publishing the draft.
+- **The players** are tested for real on Windows, for every change and every release (`scripts/players-windows.ps1`, `crates/service/tests/player_real.rs`): mpv and MPC-HC play a clip, are closed, resume and reach the end. Both are pinned downloads. MPC-BE is not tested.
+
+Not written yet: going through setup by script. Until then a person does it before publishing the draft.
