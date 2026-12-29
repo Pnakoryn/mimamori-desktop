@@ -121,7 +121,11 @@ jobs:
         shell: pwsh
         run: scripts/start-windows.ps1 -Exe (Get-Item app/*.exe).FullName -Shots shots
 
-      - name: Keep the screenshot
+      - name: Go through setup
+        shell: pwsh
+        run: scripts/setup-windows.ps1 -Exe (Get-Item app/*.exe).FullName -Shots shots
+
+      - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
