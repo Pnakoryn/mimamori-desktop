@@ -33,6 +33,10 @@ foreach ($p in $players) {
     Expand-Archive $zip $dir
     $exe = Get-ChildItem $dir -Recurse -Filter $p.Exe | Select-Object -First 1
     if (-not $exe) { throw "$($p.Exe) is not in the download" }
+    # At its first start MPC-HC asks whether to look for updates, and plays nothing until then.
+    if ($p.Kind -eq 'mpc') {
+        Set-Content ([System.IO.Path]::ChangeExtension($exe.FullName, 'ini')) "[Settings]`r`nUpdaterAutoCheck=0"
+    }
 
     $env:PLAYER = $p.Kind
     $env:PLAYER_PATH = $exe.FullName
