@@ -304,10 +304,16 @@ pub fn play_with(
             };
             let mut tracker = Tracker::new();
             tracker.remember(launched.clone(), earlier);
-            for e in session.events() {
+            for mut e in session.events() {
+                // From here on the launched file has one name, the one its earlier ranges have.
+                if let PlayerEvent::FileStarted { path, .. } = &mut e
+                    && same_file(path, &launched)
+                {
+                    path.clone_from(&launched);
+                }
                 for u in tracker.feed(&e) {
                     let (Update::Watched(v) | Update::Ended(v)) = u;
-                    if !same_file(&v.path, &launched) {
+                    if v.path != launched {
                         continue;
                     }
                     let _ = playback::record(&mut store, series_id, ep, &v, now_secs());
@@ -364,15 +370,16 @@ pub fn play(
     )
 }
 
-/// The verdict's file is the launched one; on Windows ignoring ASCII case and `/` vs `\`,
-/// since MPC reports its own spelling.
+/// Whether two paths name one file. A player may report another spelling than it was given:
+/// MPC-HC writes out Windows' short names (`RUNNER~1`).
 fn same_file(a: &Path, b: &Path) -> bool {
-    if cfg!(windows) {
+    let same_text = if cfg!(windows) {
         let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
         norm(a) == norm(b)
     } else {
         a == b
-    }
+    };
+    same_text || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn now_secs() -> i64 {

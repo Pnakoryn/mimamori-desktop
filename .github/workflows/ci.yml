@@ -40,6 +40,20 @@ jobs:
       - name: Test
         run: cargo test --locked --no-fail-fast
 
+      - name: Play in mpv and MPC-HC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/players-windows.ps1 -Shots shots
+
+      - name: Keep the screenshots
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: players
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 7
+
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

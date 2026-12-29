@@ -191,6 +191,56 @@ fn play_resumes_follows_and_records() {
     assert_eq!(s.played, Ranges::from_pairs(&[(0.0, 1210.0)]));
 }
 
+/// MPC-HC reports the long form of a short Windows path; a link gives a file two names here.
+#[cfg(unix)]
+#[test]
+fn another_name_of_the_launched_file_is_recorded() {
+    let dir = temp_dir("alias");
+    let (mut st, db) = world(&dir);
+    let real = dir.join("real");
+    fs::create_dir(&real).expect("folder");
+    fs::write(real.join("Show - 04.mkv"), b"").expect("file");
+    std::os::unix::fs::symlink(&real, dir.join("link")).expect("link");
+    let launched = dir.join("link/Show - 04.mkv");
+    let earlier = Verdict {
+        path: launched.clone(),
+        entry: None,
+        duration: Some(100.0),
+        played: Ranges::from_pairs(&[(0.0, 40.0)]),
+        max_played: 40.0,
+        resume_at: Some(40.0),
+        seeks: 0,
+        end: Some(EndReason::Quit),
+        watched: false,
+    };
+    playback::record(&mut st, 1, 4, &earlier, NOW).expect("earlier session");
+    let (fake, tx) = Fake::new();
+    let (utx, urx) = mpsc::channel();
+    player::play_with(&mut st, &db, &fake, Vec::new(), 1, 4, &launched, move |u| {
+        let _ = utx.send((u.series_id, u.ep, u.watched));
+    })
+    .expect("play");
+    tx.send(PlayerEvent::FileStarted {
+        path: real.join("Show - 04.mkv"),
+        entry: None,
+    })
+    .expect("send");
+    tx.send(PlayerEvent::Duration(100.0)).expect("send");
+    for p in 40..=50 {
+        tx.send(PlayerEvent::Position(f64::from(p))).expect("send");
+    }
+    tx.send(PlayerEvent::Exited { code: Some(0) })
+        .expect("send");
+    assert_eq!(updates(&urx, 1), [(1, 4, false)]);
+    let s = playback::load(st.conn(), 1, 4).expect("load").expect("row");
+    assert_eq!(s.position, Some(50.0));
+    assert_eq!(
+        s.played,
+        Ranges::from_pairs(&[(0.0, 50.0)]),
+        "both sessions"
+    );
+}
+
 #[test]
 fn another_file_in_the_player_is_not_recorded() {
     let dir = temp_dir("other");
