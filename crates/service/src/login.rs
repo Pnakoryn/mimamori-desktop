@@ -93,7 +93,7 @@ impl Login {
     /// `LoginError::Io` when the OS has no randomness to give.
     pub fn new() -> Result<Login, LoginError> {
         let mut b = [0u8; 32];
-        getrandom::getrandom(&mut b).map_err(|e| LoginError::Io(e.to_string()))?;
+        getrandom::fill(&mut b).map_err(|e| LoginError::Io(e.to_string()))?;
         let mut state = String::with_capacity(64);
         for x in b {
             let _ = write!(state, "{x:02x}");
