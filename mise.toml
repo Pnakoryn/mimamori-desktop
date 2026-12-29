@@ -1,0 +1,4 @@
+# The Rust toolchain itself comes from rust-toolchain.toml (rustup); mise adds the tools around it.
+[tools]
+ast-grep = "0.51.1"                    # make lint: ast-grep scan
+"cargo:cargo-mutants" = "27.1.0"       # the loop's mutation sensor (loop/sensors/mutate-rust)

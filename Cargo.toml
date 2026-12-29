@@ -1,0 +1,53 @@
+[workspace]
+members = [".", "crates/core", "crates/service"]
+default-members = [".", "crates/core", "crates/service"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+assert_is_empty = "allow"
+
+[package]
+name = "mimamori-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+iced = { version = "=0.14.0", features = ["tokio", "image"] }
+mimamori-service = { path = "crates/service" }
+mimamori-core = { path = "crates/core" }
+interprocess = "=2.4.11"
+rfd = "=0.18.0"
+tokio = { version = "=1.54.1", features = ["sync", "rt", "time"] }
+jiff = "=1.1.0"
+notify-rust = "=4.19.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = "=0.3.8"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tray-icon = "=0.28.0"
+
+[dev-dependencies]
+iced_test = "=0.14.0"
+
+[lints]
+workspace = true
+
+# Line tables only (panics still name file and line) and no incremental cache: a cold `make test`
+# went from 905 s and 40 GB to 289 s and 12 GB (#138). A debugger session that needs variables:
+# `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

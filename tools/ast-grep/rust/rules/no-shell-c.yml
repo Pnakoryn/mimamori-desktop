@@ -1,0 +1,18 @@
+id: no-shell-c
+language: rust
+severity: error
+message: "`sh -c` / `bash -c` runs a string as shell code; call the program directly with `Command::new(prog).args([...])` so arguments are never parsed by a shell."
+# Command::new of a shell (sh, bash, zsh, dash; bare or as /bin/... or /usr/bin/...) in a function
+# that also has a "-c" literal: the chained form (.arg("-c")) and the builder in separate
+# statements (let mut c = Command::new("sh"); c.arg("-c")). ast-grep has no dataflow, so the
+# "-c" is matched anywhere in the same function, not only on that command.
+rule:
+  kind: call_expression
+  regex: 'Command::new\(\s*"(/usr)?(/bin/)?(ba|z|da)?sh"\s*\)$'
+  inside:
+    stopBy: end
+    kind: function_item
+    has:
+      stopBy: end
+      kind: string_literal
+      regex: ^"-c"$

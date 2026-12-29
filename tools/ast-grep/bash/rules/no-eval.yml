@@ -1,0 +1,10 @@
+id: no-eval
+language: bash
+severity: error
+ignores: ["**/tests/**", "**/test_*.py"]
+message: "`eval` runs a string as shell code; use an array and \"${cmd[@]}\", `printf -v`, or `declare -n` instead."
+rule:
+  kind: command
+  has:
+    field: name
+    regex: ^eval$

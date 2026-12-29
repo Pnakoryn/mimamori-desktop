@@ -1,0 +1,8 @@
+id: no-todo-left-in
+language: rust
+severity: error
+message: "`todo!()` / `unimplemented!()` left in code; implement it or return an error."
+rule:
+  any:
+    - pattern: todo!($$$)
+    - pattern: unimplemented!($$$)

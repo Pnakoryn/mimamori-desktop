@@ -1,0 +1,10 @@
+# The GitHub workflows and the public copy (#213)
+
+The project moved here from a private Gitea server on 2026-12-29, without its history.
+
+- **Every change:** the tests run on Linux and on Windows. `.gitattributes` turns line-ending conversion off, or Git on Windows would change the test data.
+- **A version tag:** builds the AppImage and the Windows app, runs all tests, starts the app on a second Windows machine (`scripts/start-windows.ps1`: a window, a database, a second start that ends, a screenshot) and leaves a **draft** release. A person publishes it.
+- **The Windows app is built on Windows** with Microsoft's toolchain and the C runtime linked in, so a clean PC needs nothing installed. The cross-build with the GNU toolchain stays for tests under Wine (`scripts/test-windows.sh`).
+- **The icon** is a ready `.res` file that `build.rs` hands to the linker: no resource compiler and no new dependency.
+
+Not written yet, because they need a real Windows machine to develop against: going through setup by script, and playing a video in mpv and MPC-HC. Until they exist a person does both before publishing the draft.

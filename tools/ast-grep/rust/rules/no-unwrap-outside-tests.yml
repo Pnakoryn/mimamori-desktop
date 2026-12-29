@@ -1,0 +1,22 @@
+id: no-unwrap-outside-tests
+language: rust
+severity: error
+message: "`.unwrap()` panics; propagate with `?` or handle the error (use `.expect(\"why\")` only for true invariants)."
+ignores:
+  - "**/tests/**"
+rule:
+  pattern: $E.unwrap()
+  not:
+    inside:
+      stopBy: end
+      any:
+        - kind: mod_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: 'cfg\(test\)'
+        - kind: function_item
+          follows:
+            stopBy: { not: { kind: attribute_item } }
+            kind: attribute_item
+            regex: '^#\[(\w+::)*test\]$'

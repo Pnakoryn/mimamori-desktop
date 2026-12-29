@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=mimamori
+GenericName=Anime list and downloads
+Comment=Your anime list, new releases and a torrent client in one app
+Exec=mimamori-desktop
+Icon=mimamori-desktop
+Terminal=false
+Categories=AudioVideo;Video;Network;P2P;
+Keywords=anime;anilist;torrent;nyaa;
+StartupWMClass=mimamori-desktop

@@ -1,0 +1,6 @@
+# Test data is compared byte for byte, so no checkout may change line endings (Git on Windows does by default).
+* -text
+
+# Not this project's code or its language: the Go sources it was ported from, and test data.
+reference/** linguist-vendored
+testdata/** linguist-vendored

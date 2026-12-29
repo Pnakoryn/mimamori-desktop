@@ -1,0 +1,25 @@
+id: no-token-in-command-line
+language: bash
+severity: error
+ignores: ["**/tests/**", "**/test_*.py"]
+message: "A token in a curl/wget argument shows in `ps` and the process list; put the header in a file or fd: `-H @file` or `-H @<(printf 'Authorization: token %s\\n' \"$t\")`."
+rule:
+  kind: command
+  all:
+    - has:
+        kind: command_name
+        regex: ^(curl|wget)$
+    - has:
+        any:
+          - kind: string
+          - kind: concatenation
+        regex: '(?i)authorization:'
+        not:
+          has:
+            kind: process_substitution
+        has:
+          any:
+            - kind: simple_expansion
+            - kind: expansion
+            - kind: command_substitution
+          stopBy: end

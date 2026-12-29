@@ -1,0 +1,4 @@
+# ast-grep scan (make lint): rules copied from agent-loop loop/ast-grep/ (tools/ast-grep/README.md)
+ruleDirs:
+  - tools/ast-grep/rust/rules
+  - tools/ast-grep/bash/rules

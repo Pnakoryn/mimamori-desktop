@@ -1,0 +1,27 @@
+id: no-unquoted-rm-rf-var
+language: bash
+severity: error
+ignores: ["**/tests/**", "**/test_*.py"]
+message: "`rm -rf` with an unquoted variable word-splits and globs; quote it (`rm -rf -- \"$x\"`) and check it is non-empty (`\"${x:?}\"`)."
+rule:
+  kind: command
+  all:
+    - has:
+        kind: command_name
+        regex: ^rm$
+    # recursive and force, in one word (-rf, -fr, -Rf) or separate ones (-r -f, --recursive --force)
+    - has:
+        kind: word
+        regex: ^(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$
+    - has:
+        kind: word
+        regex: ^(-[a-zA-Z]*f[a-zA-Z]*|--force)$
+    - has:
+        any:
+          - kind: simple_expansion
+          - kind: expansion
+          - kind: concatenation
+            has:
+              any:
+                - kind: simple_expansion
+                - kind: expansion
