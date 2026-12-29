@@ -12,6 +12,7 @@ New-Item -ItemType Directory -Force $Shots | Out-Null
 Add-Type -Namespace Win32 -Name Window -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
 public static extern IntPtr FindWindow(string windowClass, string title);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
 '@
 
 $problem = ''
@@ -19,10 +20,11 @@ $app = Start-Process $Exe -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(60)
     # The app's window by class and title. Its error box has the same title and another class, and
-    # the process also has a hidden window without a title.
-    while ([Win32.Window]::FindWindow('Window Class', 'mimamori') -eq [IntPtr]::Zero) {
+    # the process also has a hidden window without a title. The app's own window stays hidden for
+    # some seconds on the first start.
+    while (-not [Win32.Window]::IsWindowVisible([Win32.Window]::FindWindow('Window Class', 'mimamori'))) {
         if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
-        if ((Get-Date) -gt $deadline) { $problem = 'no app window after 60 s: see the screenshot'; break }
+        if ((Get-Date) -gt $deadline) { $problem = 'no visible app window after 60 s: see the screenshot'; break }
         Start-Sleep -Milliseconds 500
     }
     Start-Sleep -Seconds 5

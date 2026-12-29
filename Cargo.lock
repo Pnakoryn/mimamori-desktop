@@ -3784,7 +3784,7 @@ dependencies = [
 
 [[package]]
 name = "mimamori-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "caseless",
  "regex",
@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "mimamori-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iced",
  "iced_test",
@@ -3814,7 +3814,7 @@ dependencies = [
 
 [[package]]
 name = "mimamori-service"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "directories",
