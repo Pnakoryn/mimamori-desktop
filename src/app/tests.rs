@@ -6,7 +6,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use iced::futures::StreamExt;
+use iced_test::core::renderer::Headless;
+use iced_test::core::widget::operation::{Operation, Outcome as Ran};
+use iced_test::runtime::user_interface::{Cache, UserInterface};
 use iced_test::runtime::{Action as Runtime, task::into_stream};
+use iced_test::selector::{Candidate, Selector};
 use mimamori_service::engine::managed::TorrentRow;
 use mimamori_service::engine::{AddRequest, Error, Limits, State, TorrentEngine, TorrentStatus};
 use mimamori_service::store::{self, Store};
@@ -83,6 +87,9 @@ struct Running {
     rt: tokio::runtime::Runtime,
     engine: Arc<Table>,
     dir: PathBuf,
+    /// What the widgets remember between two views: focus and scroll places.
+    widgets: Option<Cache>,
+    renderer: iced::Renderer,
 }
 
 /// Boots the app in an empty folder. No desktop notifications: tests must not pop any up.
@@ -124,6 +131,13 @@ fn boot(name: &str, setup_done: bool, tray: bool) -> Running {
         rt: tokio::runtime::Runtime::new().expect("runtime"),
         engine,
         dir,
+        widgets: Some(Cache::new()),
+        renderer: iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("renderer"),
     };
     // The boot task of an enabled tray would put an icon into the desktop's tray.
     if !tray {
@@ -149,12 +163,77 @@ impl Running {
                 match a {
                     Runtime::Output(m) => waiting.push(self.app.update(m)),
                     Runtime::Exit => exits = true,
-                    // Windows and focus: there is no window here.
+                    Runtime::Widget(op) => self.operate(op),
+                    // There is no window here.
                     _ => {}
                 }
             }
         }
         exits
+    }
+
+    /// Runs `op` on the widgets, in a window of the usual size.
+    fn operate(&mut self, op: Box<dyn Operation>) {
+        let cache = self.widgets.take().expect("cache");
+        let mut ui = UserInterface::build(
+            self.app.view(window::Id::unique()),
+            window_settings().size,
+            cache,
+            &mut self.renderer,
+        );
+        let mut next = Some(op);
+        while let Some(mut op) = next.take() {
+            ui.operate(&self.renderer, &mut op);
+            if let Ran::Chain(op) = op.finish() {
+                next = Some(op);
+            }
+        }
+        self.widgets = Some(ui.into_cache());
+    }
+
+    /// What `pick` takes from the first widget it wants, as the user sees it now.
+    fn widget<T: Send + Clone + 'static>(
+        &mut self,
+        pick: impl FnMut(Candidate<'_>) -> Option<T> + Send + 'static,
+    ) -> Option<T> {
+        let found = Arc::new(Mutex::new(None));
+        let out = found.clone();
+        self.operate(Box::new(iced_test::core::widget::operation::map(
+            pick.find(),
+            move |t| *out.lock().expect("found") = t,
+        )));
+        found.lock().expect("found").take()
+    }
+
+    fn press(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) {
+        self.key(key, modifiers, false);
+    }
+
+    fn key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers, repeat: bool) {
+        self.send(Message::Key(keyboard::Event::KeyPressed {
+            modified_key: key.clone(),
+            key,
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: None,
+            repeat,
+        }));
+    }
+
+    /// Opens the finder, types `text` and presses Enter.
+    fn find(&mut self, text: &str) {
+        self.press(
+            keyboard::Key::Character("k".into()),
+            keyboard::Modifiers::COMMAND,
+        );
+        self.send(Message::Finder(finder::Message::Input(text.into())));
+        self.press(
+            keyboard::Key::Named(keyboard::key::Named::Enter),
+            keyboard::Modifiers::empty(),
+        );
     }
 
     fn send(&mut self, m: Message) -> bool {
@@ -254,6 +333,83 @@ fn a_first_run_without_an_account_ends_in_a_download() {
     r.click("Remove");
     r.click("Keep the files");
     assert!(r.engine.all().is_empty());
+}
+
+#[test]
+fn the_finder_goes_to_a_series_and_a_screen() {
+    let mut r = boot("finder", true, false);
+    {
+        let st = Store::open(&Dirs::under(&r.dir).db()).expect("store");
+        st.conn()
+            .execute(
+                "INSERT INTO series (id, title_romaji, title_english, updated_at)
+                 VALUES (7, 'Sousou no Frieren', 'Beyond Journeys End', 0)",
+                [],
+            )
+            .expect("series");
+    }
+    r.press(
+        keyboard::Key::Character("k".into()),
+        keyboard::Modifiers::COMMAND,
+    );
+    let focused = r.widget(|c| match c {
+        Candidate::Focusable { id, state, .. } if id == Some(&finder::BOX.into()) => {
+            Some(state.is_focused())
+        }
+        _ => None,
+    });
+    assert_eq!(focused, Some(true), "one can type at once");
+    r.key(
+        keyboard::Key::Character("k".into()),
+        keyboard::Modifiers::COMMAND,
+        true,
+    );
+    assert!(r.app.finder.is_some(), "a held Ctrl+K leaves it open");
+    r.press(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(r.app.finder.is_none());
+    assert_eq!(*r.app.history.current(), Route::UpNext);
+
+    r.find("journey");
+    assert_eq!(*r.app.history.current(), Route::Series(7));
+    assert!(r.app.finder.is_none());
+    r.app.history.back();
+    assert_eq!(*r.app.history.current(), Route::UpNext);
+    r.find("downl");
+    assert_eq!(*r.app.history.current(), Route::Downloads);
+}
+
+#[test]
+fn the_finder_scrolls_to_a_setting() {
+    let top = |r: &mut Running, name: &'static str| {
+        r.widget(move |c| (c.id() == Some(&name.into())).then(|| c.visible_bounds().map(|b| b.y)))
+            .flatten()
+    };
+    let mut r = boot("finder-setting", true, false);
+    r.send(Message::Nav(Nav::Settings));
+    assert_eq!(top(&mut r, "Notifications"), None, "it starts out of sight");
+    r.find("notif");
+    assert_eq!(*r.app.history.current(), Route::Settings);
+    assert!(top(&mut r, "Notifications").is_some());
+    // One in the middle ends at the top of the page.
+    r.find("sources");
+    let page = top(&mut r, "settings-page").expect("page");
+    let row = top(&mut r, "Sources").expect("row");
+    assert!((row - page).abs() < 1.0, "{row} in {page}");
+}
+
+/// The finder offers exactly the rows the page has: a new row fails here in a debug build.
+#[test]
+fn every_setting_the_finder_offers_is_on_the_page() {
+    let mut r = boot("finder-rows", true, false);
+    r.send(Message::Nav(Nav::Settings));
+    for (name, group) in settings::ROWS {
+        let there = r.widget(move |c| (c.id() == Some(&name.into())).then_some(()));
+        assert!(there.is_some(), "{name}");
+        assert!(r.shows(group), "{group}");
+    }
 }
 
 #[test]

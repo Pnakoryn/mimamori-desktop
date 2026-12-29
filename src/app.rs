@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iced::keyboard;
-use iced::widget::{center, container};
+use iced::widget::{center, container, operation, stack};
 use iced::{Element, Size, Subscription, Task, window};
 use mimamori_service::app::{AppEvent, Closed, Events, Handle, StartOptions};
 use mimamori_service::app_settings::AppSettings;
@@ -17,6 +17,7 @@ use mimamori_service::{listsync, login, store};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::events::{self, Rx};
+use crate::finder::{self, Outcome, Target};
 use crate::frame::{self, Sidebar};
 use crate::keys::{self, Shortcut};
 use crate::notify;
@@ -59,6 +60,8 @@ pub struct App {
     sidebar: Sidebar,
     message: String,
     screens: Screens,
+    /// Open while there is one.
+    finder: Option<finder::State>,
     handle: Handle,
     events: Shared<AppEvent>,
     show: Shared<()>,
@@ -144,6 +147,7 @@ fn window_settings() -> window::Settings {
 pub enum Message {
     Nav(Nav),
     Key(keyboard::Event),
+    Finder(finder::Message),
     Service(Arc<AppEvent>),
     Show,
     WindowClosed(window::Id),
@@ -192,6 +196,7 @@ impl App {
             sidebar,
             message: String::new(),
             screens: Screens::default(),
+            finder: None,
             handle,
             events,
             show,
@@ -527,12 +532,16 @@ impl App {
                 self.history.top(n);
                 self.enter()
             }
-            Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                match keys::shortcut(&key, modifiers, self.history.current()) {
-                    Some(s) => self.shortcut(s),
-                    None => Task::none(),
-                }
-            }
+            Message::Key(keyboard::Event::KeyPressed {
+                key,
+                modifiers,
+                repeat,
+                ..
+            }) if !(repeat && keys::once(&key)) => self.press(&key, modifiers),
+            Message::Finder(m) => match self.finder.as_mut().map(|f| f.update(m)) {
+                Some(o) => self.found(o),
+                None => Task::none(),
+            },
             // A failed update check says nothing and leaves a notice already shown.
             Message::Key(_) | Message::Counts(Err(Closed)) | Message::Update(Err(_)) => {
                 Task::none()
@@ -542,6 +551,7 @@ impl App {
             Message::WindowClosed(id) => {
                 if self.window == Some(id) {
                     self.window = None;
+                    self.finder = None;
                     let h = self.handle.clone();
                     Task::perform(
                         async move { h.call(|st, _| AppSettings::read(st.conn()).tray).await },
@@ -617,6 +627,39 @@ impl App {
         }
     }
 
+    /// A key press: the finder's while it is open, else a shortcut of the page.
+    fn press(&mut self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        if let Some(f) = &mut self.finder {
+            let o = f.press(key, modifiers);
+            return self.found(o);
+        }
+        match keys::shortcut(key, modifiers, self.history.current()) {
+            Some(s) => self.shortcut(s),
+            None => Task::none(),
+        }
+    }
+
+    /// What a message or a key in the finder leads to.
+    fn found(&mut self, o: Outcome) -> Task<Message> {
+        match o {
+            Outcome::Nothing => return Task::none(),
+            Outcome::Say(e) => return self.say_err(Err(e)),
+            Outcome::Close => {
+                self.finder = None;
+                return Task::none();
+            }
+            Outcome::Open(Target::Series(id)) => self.history.go(Route::Series(id)),
+            Outcome::Open(Target::Screen(n)) => self.history.top(n),
+            Outcome::Open(Target::Setting(name)) => {
+                self.history.top(Nav::Settings);
+                let t = self.enter();
+                self.screens.settings.mark(Some(name));
+                return t;
+            }
+        }
+        self.enter()
+    }
+
     fn shortcut(&mut self, s: Shortcut) -> Task<Message> {
         match s {
             Shortcut::Go(n) => {
@@ -626,7 +669,14 @@ impl App {
             Shortcut::FocusSearch => {
                 self.history.top(Nav::Search);
                 let t = self.enter();
-                Task::batch([t, iced::widget::operation::focus(search::BOX)])
+                Task::batch([t, operation::focus(search::BOX)])
+            }
+            Shortcut::Finder => {
+                self.finder = Some(finder::State::new());
+                Task::batch([
+                    operation::focus(finder::BOX),
+                    finder::load(&self.handle).map(Message::Finder),
+                ])
             }
             Shortcut::Back => {
                 self.history.back();
@@ -677,6 +727,8 @@ impl App {
     fn enter(&mut self) -> Task<Message> {
         // What the last page said is about that page.
         self.message.clear();
+        self.finder = None;
+        self.screens.settings.mark(None);
         self.sidebar.current = self.history.section();
         let route = self.history.current().clone();
         let s = &mut self.screens;
@@ -764,13 +816,30 @@ impl App {
             Route::Series(_) => s.series.view().map(Message::Series),
             Route::Releases { .. } => s.releases.view().map(Message::Releases),
         };
-        frame::view(&self.sidebar, Message::Nav, content, &self.message)
+        // Always a stack, so that opening the finder does not reset the page under it.
+        stack![frame::view(
+            &self.sidebar,
+            Message::Nav,
+            content,
+            &self.message
+        )]
+        .push(self.finder.as_ref().map(|f| f.view().map(Message::Finder)))
+        .into()
     }
 
-    /// Only keys no widget captured arrive here (see `keys::shortcut`).
+    /// Only keys no widget captured arrive here (see `keys::shortcut`), except while the finder
+    /// is open: its box would keep Escape for itself.
     pub fn subscription(&self) -> Subscription<Message> {
+        let keys = if self.finder.is_some() {
+            iced::event::listen_with(|e, _, _| match e {
+                iced::Event::Keyboard(e) => Some(Message::Key(e)),
+                _ => None,
+            })
+        } else {
+            keyboard::listen().map(Message::Key)
+        };
         Subscription::batch([
-            keyboard::listen().map(Message::Key),
+            keys,
             iced::time::every(UPDATE_EVERY).map(|_| Message::CheckUpdate),
             events::subscription(Rx(self.events.clone(), "service")).map(Message::Service),
             events::subscription(Rx(self.show.clone(), "show")).map(|_| Message::Show),

@@ -122,9 +122,20 @@ A centred card with three steps, shown once before the first screen:
 | Keys | Does |
 |---|---|
 | `Ctrl+1` … `Ctrl+6` | Up next, Anime list, Seasons, Search, Downloads, Settings (`Cmd` on macOS) |
+| `Ctrl+K` | The finder (`Cmd+K` on macOS) |
 | `Ctrl+F` | Search, with the box focused |
 | `Enter` | Up next: play the first ready episode. Series page: play the next episode |
 | `+` / `-` | Series page: progress up or down |
 | `Esc` | Series page: back |
 
 Keys typed into a text box never trigger a shortcut.
+
+### Finder
+
+`Ctrl+K` opens a box over the dimmed page, on every screen but the first-run setup. A few letters find a **series** (by any stored title: romaji, English, Japanese, synonyms), a **screen** or a **setting**. It searches only what is stored, so it works offline; new series are found on Search.
+
+- The letters have to appear in order, not next to each other: "aot" finds Attack on Titan. Several words may come in any order, and "s2", "2nd season" and "II" are the same.
+- Results are grouped by kind, the kind of the best match first. A series found by another title says which one. With an empty box the six screens show.
+- The arrow keys move, `Enter` opens, `Esc`, `Ctrl+K` or a click beside the box closes. The mouse works too.
+- A series keeps **Back**; a screen or setting starts over, as a click in the sidebar does. The settings page scrolls to the row, which stays marked until the page is left.
+- It only goes places: actions such as Check now are a later step (#3).

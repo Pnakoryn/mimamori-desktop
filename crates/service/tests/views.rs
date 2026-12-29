@@ -338,6 +338,30 @@ fn the_list_tabs() {
 }
 
 #[test]
+fn the_series_names() {
+    let st = world();
+    st.conn()
+        .execute_batch(
+            "UPDATE series SET title_english = 'Frieren', title_native = '葬送のフリーレン' WHERE id = 1;
+             INSERT INTO series_titles (series_id, title, kind, normalized) VALUES
+                (1, 'Sousou no Frieren', 'main', ''),
+                (1, 'Frieren at the Funeral', 'synonym', '');
+             UPDATE series SET list_status = '' WHERE id = 2;",
+        )
+        .expect("titles");
+    let all = views::series_names(st.conn()).expect("names");
+    let ids: Vec<i64> = all.iter().map(|s| s.series_id).collect();
+    assert_eq!(ids, vec![1, 2, 3, 4], "on the list or not");
+    assert_eq!(all[0].title, "Sousou no Frieren");
+    assert_eq!(
+        all[0].others,
+        ["Frieren", "Frieren at the Funeral", "葬送のフリーレン"]
+    );
+    assert_eq!(all[0].list_status, "CURRENT");
+    assert!(all[1].others.is_empty() && all[1].list_status.is_empty());
+}
+
+#[test]
 fn the_series_page() {
     let st = world();
     let p = views::series_page(st.conn(), &covers(), 1, NOW)

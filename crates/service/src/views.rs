@@ -4,7 +4,7 @@
 //! list and header, the List tabs, the sidebar counts) or the file to play. They run on the
 //! store's worker; none writes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use mimamori_core::layout::display_title;
@@ -558,6 +558,49 @@ pub fn list_rows(c: &Connection, covers: &Path, tab: ListTab) -> Result<Vec<List
         .collect();
     out.sort_by(|(ta, a), (tb, b)| ta.cmp(tb).then(a.series_id.cmp(&b.series_id)));
     Ok(out.into_iter().map(|(_, r)| r).collect())
+}
+
+/// A series as the finder knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesNames {
+    pub series_id: i64,
+    /// The title the screens show.
+    pub title: String,
+    /// Its other titles, synonyms and folder names, sorted.
+    pub others: Vec<String>,
+    /// The `AniList` status; empty when the series is not on the list.
+    pub list_status: String,
+}
+
+/// Every stored series with all its titles, by id.
+///
+/// # Errors
+/// `Error::Sqlite` on query failure.
+pub fn series_names(c: &Connection) -> Result<Vec<SeriesNames>, Error> {
+    let mut names: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
+    let mut q = c.prepare("SELECT series_id, title FROM series_titles")?;
+    for r in q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        let (id, title) = r?;
+        names.entry(id).or_default().insert(title);
+    }
+    let mut q = c.prepare(
+        "SELECT id, title_romaji, title_english, title_native, list_status FROM series ORDER BY id",
+    )?;
+    let rows = q.query_map([], |r| {
+        let id = r.get(0)?;
+        let main: [String; 3] = [r.get(1)?, r.get(2)?, r.get(3)?];
+        let title = display_title(id, &main[0], &main[1], &main[2]);
+        let mut others = names.remove(&id).unwrap_or_default();
+        others.extend(main);
+        others.retain(|t| !t.is_empty() && *t != title);
+        Ok(SeriesNames {
+            series_id: id,
+            title,
+            others: others.into_iter().collect(),
+            list_status: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The number of series per List tab, one entry per [`ListTab::ALL`], in order.

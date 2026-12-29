@@ -6,8 +6,8 @@ use std::fmt;
 use std::path::PathBuf;
 
 use iced::widget::{
-    Column, button, checkbox, column, container, mouse_area, pick_list, radio, row, scrollable,
-    text, text_input,
+    Column, Id, button, checkbox, column, container, mouse_area, operation, pick_list, radio, row,
+    scrollable, selector, text, text_input,
 };
 use iced::{Element, Length, Task};
 use mimamori_service::app::{AppEvent, Closed, Ctx, Handle};
@@ -33,6 +33,34 @@ const CLOSED: &str = "The service has stopped.";
 const DAY: i64 = 86_400;
 const NOT_A_NUMBER: &str = "Enter a number.";
 const LAST_SOURCE: &str = "Keep at least one source.";
+
+/// The scrolling page.
+const PAGE: &str = "settings-page";
+
+/// Every setting, with its group: what the finder offers.
+pub const ROWS: [(&str, &str); 21] = [
+    ("Account", "AniList"),
+    ("Library folder", "Library"),
+    ("More folders", "Library"),
+    ("Player", "Player"),
+    ("Path", "Player"),
+    ("Extra arguments", "Player"),
+    ("Sources", "Releases"),
+    ("New episodes", "Releases"),
+    ("Resolution", "Releases"),
+    ("Preferred groups", "Releases"),
+    ("Download limit", "Downloads"),
+    ("Upload limit", "Downloads"),
+    ("Active downloads", "Downloads"),
+    ("When a download finishes", "Downloads"),
+    ("Seed ratio", "Downloads"),
+    ("Seed time", "Downloads"),
+    ("Listening port", "Downloads"),
+    ("UPnP", "Downloads"),
+    ("Look for a newer version", "App"),
+    ("Keep running in the tray", "App"),
+    ("Notifications", "App"),
+];
 
 /// What the page shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -203,6 +231,7 @@ pub enum Message {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
+    ScrollTo(&'static str),
     Login(crate::login::Request),
     Load,
     Logout,
@@ -287,6 +316,26 @@ fn load(st: &mut Store, ctx: &Ctx<'_>) -> Loaded {
         },
         warn.or(engine_warn),
     ))
+}
+
+/// Scrolls the page until the row `name` is at its top, or as far as it goes.
+fn scroll_to(name: &'static str) -> Task<Message> {
+    let ids = [Id::new(PAGE), Id::new(name)];
+    let tops = selector::find_all(move |c: selector::Candidate<'_>| {
+        c.id()
+            .is_some_and(|id| ids.contains(id))
+            .then(|| c.bounds().y)
+    });
+    tops.then(|tops| match tops[..] {
+        [page, row] => operation::scroll_to(
+            PAGE,
+            operation::AbsoluteOffset {
+                x: 0.0,
+                y: row - page,
+            },
+        ),
+        _ => Task::none(),
+    })
 }
 
 /// Turns a load into the messages for the screen.
@@ -405,6 +454,7 @@ fn pick(
 
 pub fn request(h: &Handle, r: Request) -> Task<Message> {
     match r {
+        Request::ScrollTo(name) => scroll_to(name),
         Request::Load => {
             let h2 = h.clone();
             Task::perform(
@@ -491,6 +541,10 @@ pub struct State {
     boxes: BTreeMap<Field, String>,
     /// The boxes whose text is not a number.
     bad: Vec<Field>,
+    /// The row the finder opened.
+    marked: Option<&'static str>,
+    /// The page still has to scroll to that row.
+    scroll: bool,
 }
 
 /// A whole number of `unit`s, rounded up, for the box.
@@ -506,6 +560,23 @@ impl State {
     #[allow(clippy::unused_self)]
     pub fn event(&mut self, _e: &AppEvent) -> Action<Request> {
         Action::None
+    }
+
+    /// Marks the row `name` and scrolls to it once the page has loaded; `None` clears the mark.
+    pub fn mark(&mut self, name: Option<&'static str>) {
+        self.marked = name;
+        self.scroll = name.is_some();
+    }
+
+    /// The scroll that waits, once every group shows.
+    fn scrolled(&mut self) -> Action<Request> {
+        match self.marked {
+            Some(name) if self.scroll && self.data.is_some() && self.extra.is_some() => {
+                self.scroll = false;
+                Action::Request(Request::ScrollTo(name))
+            }
+            _ => Action::None,
+        }
     }
 
     pub fn enter(&mut self, route: &Route) -> Action<Request> {
@@ -624,7 +695,7 @@ impl State {
                 self.path = path;
                 self.args = args;
                 self.data = Some(d);
-                Action::None
+                self.scrolled()
             }
             Message::Loaded(Err(e)) | Message::Failed(e) | Message::LoggedOut(Err(e)) => {
                 Action::Say(e)
@@ -667,7 +738,7 @@ impl State {
             Message::LoadedExtra(x) => {
                 self.fill(&x);
                 self.extra = Some(x);
-                Action::None
+                self.scrolled()
             }
             Message::Source(kind, on) => self.toggle_source(kind, on),
             Message::Mode(auto) => Action::Request(Request::SetMode(auto)),
@@ -703,10 +774,11 @@ impl State {
                 .push(self.releases_group(d, x))
                 .push(self.downloads_group(x));
         }
-        page = page.push(app_group(d, self.newer.as_ref()));
+        page = page.push(self.app_group(d));
         column![
             title,
             scrollable(page)
+                .id(PAGE)
                 .spacing(theme::S2)
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -726,7 +798,7 @@ impl State {
                     .style(theme::secondary_button),
             );
         }
-        let mut rows = vec![setting(
+        let mut rows = vec![self.setting(
             "Account",
             "For your list, automatic releases and watched progress. Everything else works without it.",
             control.wrap().into(),
@@ -782,7 +854,7 @@ impl State {
         group(
             "Library",
             vec![
-                setting(
+                self.setting(
                     "Library folder",
                     "Downloads go here.",
                     row![
@@ -796,7 +868,7 @@ impl State {
                     .wrap()
                     .into(),
                 ),
-                setting("More folders", "Scanned, never written to.", more.into()),
+                self.setting("More folders", "Scanned, never written to.", more.into()),
             ],
         )
     }
@@ -830,9 +902,9 @@ impl State {
         group(
             "Player",
             vec![
-                setting("Player", "Plays the episodes you open.", kind.into()),
-                setting("Path", "Empty: find it on PATH.", path.into()),
-                setting("Extra arguments", "Split on spaces.", args.into()),
+                self.setting("Player", "Plays the episodes you open.", kind.into()),
+                self.setting("Path", "Empty: find it on PATH.", path.into()),
+                self.setting("Extra arguments", "Split on spaces.", args.into()),
             ],
         )
     }
@@ -866,7 +938,7 @@ impl State {
         group(
             "Releases",
             vec![
-                setting(
+                self.setting(
                     "Sources",
                     "Where releases are searched.",
                     row![
@@ -876,7 +948,7 @@ impl State {
                     .spacing(theme::S4)
                     .into(),
                 ),
-                setting(
+                self.setting(
                     "New episodes",
                     "What happens when a new episode is found.",
                     column![
@@ -886,12 +958,12 @@ impl State {
                     .spacing(theme::S2)
                     .into(),
                 ),
-                setting(
+                self.setting(
                     "Resolution",
                     "The one ranked first.",
                     pick_list(RESOLUTIONS, resolution, Message::Resolution).into(),
                 ),
-                setting(
+                self.setting(
                     "Preferred groups",
                     "Comma-separated, best first.",
                     self.boxed(Field::Groups, "SubsPlease, Erai-raws"),
@@ -905,42 +977,42 @@ impl State {
         group(
             "Downloads",
             vec![
-                setting(
+                self.setting(
                     "Download limit",
                     "KB/s; 0 is no limit.",
                     self.boxed(Field::DownloadLimit, "0"),
                 ),
-                setting(
+                self.setting(
                     "Upload limit",
                     "KB/s; 0 is no limit.",
                     self.boxed(Field::UploadLimit, "0"),
                 ),
-                setting(
+                self.setting(
                     "Active downloads",
                     "At once; 0 is no limit.",
                     self.boxed(Field::MaxActive, "0"),
                 ),
-                setting(
+                self.setting(
                     "When a download finishes",
                     "After the seed ratio or time.",
                     pick_list(FINISH, finish, Message::Finish).into(),
                 ),
-                setting(
+                self.setting(
                     "Seed ratio",
                     "0 is no limit.",
                     self.boxed(Field::SeedRatio, "0"),
                 ),
-                setting(
+                self.setting(
                     "Seed time",
                     "Hours; 0 is no limit.",
                     self.boxed(Field::SeedTime, "0"),
                 ),
-                setting(
+                self.setting(
                     "Listening port",
                     "1 to 65535.",
                     self.boxed(Field::ListenPort, "6881"),
                 ),
-                setting(
+                self.setting(
                     "UPnP",
                     "Opens the port on the router.",
                     checkbox(x.engine.upnp)
@@ -955,51 +1027,85 @@ impl State {
             ],
         )
     }
-}
 
-fn app_group<'a>(d: &'a Data, newer: Option<&'a Newer>) -> Element<'a, Message> {
-    let toggle = |label: &'static str, hint: &'static str, on: bool, f: fn(bool) -> Message| {
-        column![
-            checkbox(on).label(label).on_toggle(f),
-            text(hint).size(theme::T_SM).style(theme::muted_text),
-        ]
-        .spacing(theme::S1)
-        .into()
-    };
-    let mut version =
-        column![text(concat!("Version ", env!("CARGO_PKG_VERSION")))].spacing(theme::S2);
-    if let Some(n) = newer {
-        version = version
-            .push(text(format!("Version {} is out.", n.version)).font(theme::DISPLAY))
-            .push(text(n.notes.as_str()).size(theme::T_SM))
-            .push(
-                button("Open the download page")
-                    .on_press(Message::OpenUpdate)
-                    .style(theme::primary_button),
-            );
+    fn app_group<'a>(&'a self, d: &'a Data) -> Element<'a, Message> {
+        let toggle = |label: &'static str, hint: &'static str, on: bool, f: fn(bool) -> Message| {
+            self.row(
+                label,
+                column![
+                    checkbox(on).label(label).on_toggle(f),
+                    text(hint).size(theme::T_SM).style(theme::muted_text),
+                ]
+                .spacing(theme::S1)
+                .into(),
+            )
+        };
+        let mut version =
+            column![text(concat!("Version ", env!("CARGO_PKG_VERSION")))].spacing(theme::S2);
+        if let Some(n) = &self.newer {
+            version = version
+                .push(text(format!("Version {} is out.", n.version)).font(theme::DISPLAY))
+                .push(text(n.notes.as_str()).size(theme::T_SM))
+                .push(
+                    button("Open the download page")
+                        .on_press(Message::OpenUpdate)
+                        .style(theme::primary_button),
+                );
+        }
+        let mut rows: Vec<Element<'a, Message>> = vec![version.into()];
+        rows.extend([
+            toggle(
+                "Look for a newer version",
+                "Asks the download page at start and once a day.",
+                d.app.update_check,
+                Message::UpdateCheck,
+            ),
+            toggle(
+                "Keep running in the tray",
+                "Closing the window leaves the app running.",
+                d.app.tray,
+                Message::Tray,
+            ),
+            toggle(
+                "Notifications",
+                "New releases to OK, finished episodes, and anything that needs you.",
+                d.app.notify,
+                Message::Notify,
+            ),
+        ]);
+        group("App", rows)
     }
-    let mut rows: Vec<Element<'a, Message>> = vec![version.into()];
-    rows.extend([
-        toggle(
-            "Look for a newer version",
-            "Asks the download page at start and once a day.",
-            d.app.update_check,
-            Message::UpdateCheck,
-        ),
-        toggle(
-            "Keep running in the tray",
-            "Closing the window leaves the app running.",
-            d.app.tray,
-            Message::Tray,
-        ),
-        toggle(
-            "Notifications",
-            "New releases to OK, finished episodes, and anything that needs you.",
-            d.app.notify,
-            Message::Notify,
-        ),
-    ]);
-    group("App", rows)
+
+    /// A label with a one-line hint on the left, its control on the right.
+    fn setting<'a>(
+        &self,
+        label: &'static str,
+        hint: &'a str,
+        control: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let line = row![
+            column![
+                text(label),
+                text(hint).size(theme::T_SM).style(theme::muted_text),
+            ]
+            .spacing(theme::S1)
+            .width(Length::FillPortion(2)),
+            container(control).width(Length::FillPortion(3)),
+        ]
+        .spacing(theme::S4);
+        self.row(label, line.into())
+    }
+
+    /// The row of the setting `name`, marked when the finder opened it.
+    fn row<'a>(&self, name: &'static str, what: Element<'a, Message>) -> Element<'a, Message> {
+        debug_assert!(ROWS.iter().any(|r| r.0 == name), "{name} is not in ROWS");
+        let row = container(what).id(name).width(Length::Fill);
+        if self.marked == Some(name) {
+            row.padding(theme::S2).style(theme::marked).into()
+        } else {
+            row.into()
+        }
+    }
 }
 
 /// A radio whose label is a text widget (a radio's own label cannot be found by the tests),
@@ -1021,26 +1127,5 @@ fn group<'a>(title: &'a str, rows: Vec<Element<'a, Message>>) -> Element<'a, Mes
         Column::with_children(rows).spacing(theme::S3),
     ]
     .spacing(theme::S3)
-    .into()
-}
-
-/// A label with a one-line hint on the left, its control on the right.
-fn setting<'a>(
-    label: &'a str,
-    hint: &'a str,
-    control: Element<'a, Message>,
-) -> Element<'a, Message> {
-    container(
-        row![
-            column![
-                text(label),
-                text(hint).size(theme::T_SM).style(theme::muted_text),
-            ]
-            .spacing(theme::S1)
-            .width(Length::FillPortion(2)),
-            container(control).width(Length::FillPortion(3)),
-        ]
-        .spacing(theme::S4),
-    )
     .into()
 }
