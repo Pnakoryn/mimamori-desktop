@@ -11,17 +11,19 @@ New-Item -ItemType Directory -Force $Shots | Out-Null
 
 Add-Type -Namespace Win32 -Name Window -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
+public static extern IntPtr FindWindow(string windowClass, string title);
 '@
 
+$problem = ''
 $app = Start-Process $Exe -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(60)
-    while ($app.MainWindowHandle -eq 0) {
+    # The app's window by class and title. Its error box has the same title and another class, and
+    # the process also has a hidden window without a title.
+    while ([Win32.Window]::FindWindow('Window Class', 'mimamori') -eq [IntPtr]::Zero) {
         if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
-        if ((Get-Date) -gt $deadline) { throw 'no window after 60 s' }
+        if ((Get-Date) -gt $deadline) { $problem = 'no app window after 60 s: see the screenshot'; break }
         Start-Sleep -Milliseconds 500
-        $app.Refresh()
     }
     Start-Sleep -Seconds 5
 
@@ -32,15 +34,8 @@ try {
     $canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
     $image.Save((Join-Path (Resolve-Path $Shots) 'start.png'))
 
-    # A failed start shows an error box, also titled "mimamori". Windows gives every dialog the
-    # class #32770. Asked after the screenshot, which then shows the error.
-    $app.Refresh()
+    if ($problem) { throw $problem }
     if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
-    $class = [System.Text.StringBuilder]::new(256)
-    [void][Win32.Window]::GetClassName($app.MainWindowHandle, $class, $class.Capacity)
-    if ($class.Length -eq 0 -or $class.ToString() -eq '#32770') {
-        throw "no app window but '$class': see the screenshot"
-    }
 
     if (-not (Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Recurse -Filter '*.db' -ErrorAction SilentlyContinue |
             Where-Object FullName -Like '*mimamori*')) {
