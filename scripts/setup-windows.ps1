@@ -55,5 +55,6 @@ function Click([int]$x, [int]$y) {
 Save-Shot '1-login'
 Click 496 638 # Continue without an account
 Save-Shot '2-library'
-Write-Output "content click origin $((Get-Date))"
+Click 869 540 # Next
+Save-Shot '3-player'
 $app.Kill()
