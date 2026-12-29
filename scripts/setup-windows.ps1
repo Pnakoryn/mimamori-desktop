@@ -69,12 +69,7 @@ $app.WaitForExit()
 $db = Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Recurse -Filter mimamori.db -ErrorAction SilentlyContinue |
     Select-Object -First 1
 if (-not $db) { throw 'the app made no database' }
-$saved = python -c @'
-import json, sqlite3, sys
-c = sqlite3.connect(sys.argv[1])
-settings = {k: json.loads(v) for k, v in c.execute("SELECT key, value FROM settings")}
-print(settings.get("player.kind"), settings.get("player.path"), *[r[0] for r in c.execute("SELECT path FROM library_roots")], sep="|")
-'@ $db.FullName
+$saved = python "$PSScriptRoot/setup-saved.py" $db.FullName
 Write-Output "saved: $saved"
 $want = "mpv|$player|$([Environment]::GetFolderPath('MyVideos'))\Anime"
 if ($saved -ne $want) { throw "setup saved '$saved', not '$want': see the screenshots" }

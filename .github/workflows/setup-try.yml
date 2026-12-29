@@ -16,6 +16,7 @@ jobs:
       - shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/Pnakoryn/mimamori-desktop/releases/download/v0.1.0/mimamori-desktop-0.1.0-x86_64.exe -OutFile app.exe
+          scripts/start-windows.ps1 -Exe (Resolve-Path app.exe).Path -Shots shots
           scripts/setup-windows.ps1 -Exe (Resolve-Path app.exe) -Shots shots
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
