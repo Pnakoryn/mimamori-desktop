@@ -1,14 +1,17 @@
-# setup-windows.ps1 -Exe <app.exe> -Player <mpv.exe> -Shots <folder>: goes through the first-run
+# setup-windows.ps1 -Exe <app.exe> -Shots <folder>: goes through the first-run
 # setup on Windows with the mouse, without an account, and checks what it saved. Every step
 # leaves a screenshot.
 param(
     [Parameter(Mandatory)][string]$Exe,
-    [Parameter(Mandatory)][string]$Player,
     [Parameter(Mandatory)][string]$Shots
 )
 $ErrorActionPreference = 'Stop'
 $env:ICED_BACKEND = 'tiny-skia' # the test machines have no graphics card
-$env:PATH = "$(Split-Path $Player);$env:PATH" # where the app looks for players
+# Setup only looks for a player on PATH; players-windows.ps1 plays in real ones.
+$player = 'C:\setup-player\mpv.exe'
+New-Item -ItemType Directory -Force (Split-Path $player) | Out-Null
+Copy-Item "$env:SystemRoot\System32\where.exe" $player
+$env:PATH = "$(Split-Path $player);$env:PATH"
 New-Item -ItemType Directory -Force $Shots | Out-Null
 Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
@@ -57,4 +60,22 @@ Click 496 638 # Continue without an account
 Save-Shot '2-library'
 Click 869 540 # Next
 Save-Shot '3-player'
+Click 869 560 # Start
+Save-Shot '4-up-next'
+if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
 $app.Kill()
+$app.WaitForExit()
+
+$db = Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Recurse -Filter mimamori.db -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if (-not $db) { throw 'the app made no database' }
+$saved = python -c @'
+import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+settings = {k: json.loads(v) for k, v in c.execute("SELECT key, value FROM settings")}
+print(settings.get("player.kind"), settings.get("player.path"), *[r[0] for r in c.execute("SELECT path FROM library_roots")], sep="|")
+'@ $db.FullName
+Write-Output "saved: $saved"
+$want = "mpv|$player|$([Environment]::GetFolderPath('MyVideos'))\Anime"
+if ($saved -ne $want) { throw "setup saved '$saved', not '$want': see the screenshots" }
+Write-Output 'setup-windows: ok'
