@@ -625,10 +625,31 @@ fn run_case(c: &Case, i: usize, masked: &[String]) -> Vec<String> {
     out
 }
 
+/// Windows allows no colon in a folder name, and the generator seeded some (`Re:Zero [0]`).
+/// The app never makes one: `sanitize_name` drops it.
+fn without_colons(v: &mut Value) {
+    match v {
+        Value::String(s) => {
+            for (seeded, allowed) in [
+                ("Re:Zero [", "ReZero ["),
+                ("Mushoku Tensei: Part 2 [", "Mushoku Tensei Part 2 ["),
+            ] {
+                *s = s.replace(seeded, allowed);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(without_colons),
+        Value::Object(o) => o.values_mut().for_each(without_colons),
+        _ => {}
+    }
+}
+
 #[test]
 fn approval_matches_go() {
     assert_eq!(GO_ONLY.len(), 5);
-    let file = common::oracle("store_approval.json");
+    let mut file = common::oracle("store_approval.json");
+    if cfg!(windows) {
+        without_colons(&mut file);
+    }
     let masked = common::masked(&file);
     let all: Vec<Case> = common::cases(&file).iter().map(decode).collect();
     assert!(all.len() >= 611, "{} cases, want at least 611", all.len());
