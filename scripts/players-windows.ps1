@@ -49,12 +49,6 @@ foreach ($p in $players) {
     $image = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
     $image.Save((Join-Path (Resolve-Path $Shots) "$($p.Kind).png"))
-    # TEMP: what MPC answers
-    if ($p.Kind -eq 'mpc') {
-        $line = (Get-CimInstance Win32_Process -Filter "Name='mpc-hc64.exe'").CommandLine
-        Write-Output "RAW $line"
-        if ($line -match '/webport (\d+)') { curl.exe -s -i "http://127.0.0.1:$($Matches[1])/variables.html" | ForEach-Object { "RAW $_" } }
-    }
     if (-not $test.WaitForExit(120000)) { $test.Kill($true); $failed += $p.Kind; continue }
     if ($test.ExitCode -ne 0) { $failed += $p.Kind }
 }

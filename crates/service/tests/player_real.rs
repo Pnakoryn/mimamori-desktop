@@ -140,10 +140,16 @@ fn a_real_player_resumes_and_marks_the_episode_watched() {
         .expect("the ledger and the list edit");
     assert_eq!((state.as_str(), progress), ("watched", 4));
 
-    // The rest of the clip, then the end: mpv leaves by itself, MPC stays open at the end.
-    let ended = updates.recv_timeout(Duration::from_secs(15));
-    assert_eq!(ended, Ok(true), "the end of the file is seen");
+    // The rest of the clip. At its end mpv leaves by itself; MPC-HC pauses and stays open.
     if cfg.kind == Kind::Mpc {
+        thread::sleep(Duration::from_secs(6));
         close_window(&cfg.program);
     }
+    let ended = updates.recv_timeout(Duration::from_secs(15));
+    assert_eq!(ended, Ok(true), "the end of the session is seen");
+    let stored = playback::load(st.conn(), 1, 4)
+        .expect("load")
+        .expect("a row");
+    println!("after the session: {stored:?}");
+    assert_eq!(stored.position, None, "the next play starts over");
 }
