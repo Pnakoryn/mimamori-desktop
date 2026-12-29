@@ -363,3 +363,17 @@ fn torrents_set_downloads_and_speeds() {
     assert_eq!(sidebar.down_bps, 2_000);
     assert_eq!(sidebar.up_bps, 500);
 }
+
+#[test]
+fn the_window_fits_or_is_maximised() {
+    for (w, h, fits) in [
+        (1920.0, 1080.0, true),
+        (1280.0, 1000.0, true),
+        (1536.0, 864.0, false), // Full HD at 125 %
+        (1366.0, 768.0, false),
+        (1280.0, 999.0, false),
+        (1080.0, 1920.0, false), // turned on its side
+    ] {
+        assert_eq!(super::fits(iced::Size::new(w, h)), fits, "{w}x{h}");
+    }
+}
