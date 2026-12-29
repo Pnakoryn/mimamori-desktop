@@ -173,6 +173,18 @@ pub fn message_bar(_: &Theme) -> container::Style {
     boxed(SURFACE_2, Color::TRANSPARENT)
 }
 
+/// The row the finder opened.
+#[must_use]
+pub fn marked(_: &Theme) -> container::Style {
+    boxed(SURFACE_2, LINE)
+}
+
+/// The page under the finder.
+#[must_use]
+pub fn dimmed(_: &Theme) -> container::Style {
+    boxed(BG.scale_alpha(0.7), Color::TRANSPARENT)
+}
+
 /// A filled count.
 #[must_use]
 pub fn badge(_: &Theme) -> container::Style {

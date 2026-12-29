@@ -4,6 +4,7 @@
 pub mod anilist;
 pub mod diskguard;
 pub mod engine;
+pub mod finder;
 pub mod gates;
 pub mod idmap;
 pub mod layout;

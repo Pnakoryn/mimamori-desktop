@@ -12,6 +12,7 @@ use mimamori_core::recognition::Match;
 use mimamori_core::release::Info;
 use mimamori_core::rules::Verdict;
 use mimamori_core::season::Season;
+use mimamori_desktop::finder;
 use mimamori_desktop::frame::{self, Sidebar};
 use mimamori_desktop::screen::{
     Nav, Route, downloads, list, releases, search, seasons, series, settings, setup, torrents,
@@ -27,8 +28,8 @@ use mimamori_service::store::LibraryRoot;
 use mimamori_service::torrents::Category;
 use mimamori_service::update::Newer;
 use mimamori_service::views::{
-    AskItem, EpisodeRow, EpisodeState, ListRow, ListTab, PickSummary, SeriesPage, UpNextItem,
-    YourEntry,
+    AskItem, EpisodeRow, EpisodeState, ListRow, ListTab, PickSummary, SeriesNames, SeriesPage,
+    UpNextItem, YourEntry,
 };
 
 const WINDOW: Size = Size::new(1280.0, 900.0);
@@ -375,6 +376,54 @@ fn browse(dir: &Path, covers: &[PathBuf]) {
     screen(dir, "torrents", Nav::Search, msg, st.view().map(|_| Click));
 }
 
+/// The finder over the settings.
+fn finders(dir: &Path, st: &settings::State) {
+    for (name, query) in [
+        ("finder", ""),
+        ("finder-found", "fr"),
+        ("finder-none", "zzz"),
+    ] {
+        let mut f = finder::State::new();
+        let series = |id, title: &str, other: &str, status: &str| {
+            finder::Entry::series(SeriesNames {
+                series_id: id,
+                title: title.into(),
+                others: vec![other.into()],
+                list_status: status.into(),
+            })
+        };
+        f.update(finder::Message::Loaded(Ok(vec![
+            series(
+                1,
+                "Sousou no Frieren",
+                "Frieren: Beyond Journey's End",
+                "CURRENT",
+            ),
+            series(
+                2,
+                "Tensei Shitara Slime Datta Ken: Guren no Kizuna-hen, the Movie",
+                "Free",
+                "PLANNING",
+            ),
+            series(
+                3,
+                "Kimetsu no Yaiba",
+                "Demon Slayer: Front of the Infinity Castle and the Rest",
+                "",
+            ),
+        ])));
+        f.update(finder::Message::Input(query.into()));
+        let side = Sidebar {
+            current: Some(Nav::Settings),
+            ..Sidebar::default()
+        };
+        let page = frame::view(&side, |_| Click, st.view().map(|_| Click), "");
+        let width = std::env::var("WIDTH").map_or(WINDOW.width, |w| w.parse().expect("WIDTH"));
+        let el = iced::widget::stack![page, f.view().map(|_| Click)].into();
+        save(dir, name, Size::new(width, WINDOW.height), el);
+    }
+}
+
 fn the_rest(dir: &Path) {
     let mut st = downloads::State::default();
     st.update(downloads::Message::Loaded(Ok([(
@@ -456,6 +505,16 @@ fn the_rest(dir: &Path) {
     let content = st.view().map(|_| Click);
     let el = frame::view(&side, |_| Click, content, "");
     save(dir, "settings", Size::new(1280.0, 1900.0), el);
+    st.mark(Some("Resolution"));
+    screen(
+        dir,
+        "settings-marked",
+        Nav::Settings,
+        "",
+        st.view().map(|_| Click),
+    );
+    st.mark(None);
+    finders(dir, &st);
 
     st.update(settings::Message::Loaded(Ok(settings::Data {
         account: None,

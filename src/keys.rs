@@ -8,10 +8,22 @@ use crate::screen::{Nav, Route};
 pub enum Shortcut {
     Go(Nav),
     FocusSearch,
+    Finder,
     Enter,
     Plus,
     Minus,
     Back,
+}
+
+/// Whether holding `key` down counts once: a held Ctrl+K would open and close the finder in turn,
+/// and a held Enter would press on in the page it opened.
+#[must_use]
+pub fn once(key: &Key) -> bool {
+    match key {
+        Key::Named(Named::Enter | Named::Escape) => true,
+        Key::Character(c) => c.eq_ignore_ascii_case("k"),
+        _ => false,
+    }
 }
 
 /// The shortcut a key press means on `route`, if any.
@@ -37,6 +49,7 @@ pub fn shortcut(key: &Key, mods: Modifiers, route: &Route) -> Option<Shortcut> {
             "5" => Some(Shortcut::Go(Nav::Downloads)),
             "6" => Some(Shortcut::Go(Nav::Settings)),
             "f" | "F" => Some(Shortcut::FocusSearch),
+            "k" | "K" => Some(Shortcut::Finder),
             _ => None,
         };
     }

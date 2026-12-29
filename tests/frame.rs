@@ -112,6 +112,11 @@ fn command_digits_go_to_the_six_screens() {
         shortcut(&ch("f"), Modifiers::COMMAND, &Route::List),
         Some(Shortcut::FocusSearch)
     );
+    assert_eq!(
+        shortcut(&ch("k"), Modifiers::COMMAND, &Route::List),
+        Some(Shortcut::Finder)
+    );
+    assert_eq!(shortcut(&ch("k"), Modifiers::COMMAND, &Route::Setup), None);
 }
 
 #[test]
