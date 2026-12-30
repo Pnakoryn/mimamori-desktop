@@ -8,6 +8,8 @@ const WORD_START: i32 = 10;
 /// A letter right after the one matched before it. High enough that a whole word beats the
 /// first letters of several.
 const NEXT: i32 = 8;
+/// A whole word of the text: "play" is rather "Play episode 1" than "Player".
+const WHOLE: i32 = 2;
 
 /// A text to search, prepared once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +81,9 @@ fn word(word: &[char], text: &[char]) -> Option<i32> {
         }
         last = now;
     }
-    last.into_iter().flatten().max().filter(|s| *s > 0)
+    let whole = text.split(|c| *c == ' ').any(|t| t == word);
+    let best = last.into_iter().flatten().max().filter(|s| *s > 0)?;
+    Some(best + if whole { WHOLE } else { 0 })
 }
 
 #[cfg(test)]
@@ -130,6 +134,8 @@ mod tests {
             ("search", "Search", "Seasons are changing"),
             ("ko", "Oshi no Ko", "Sakamoto Days"),
             ("down", "Downloads", "Dorohedoro own"),
+            ("play", "Play episode 1", "Player"),
+            ("play e", "Play episode 1", "Player Extra arguments"),
         ] {
             assert!(score(query, better) > score(query, worse), "{query}");
         }
