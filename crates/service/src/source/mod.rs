@@ -27,15 +27,10 @@ pub use limiter::{Cancel, Limiter};
 /// The sources' default `User-Agent` (Go's `"mimamori/" + version`).
 pub const USER_AGENT: &str = concat!("mimamori-desktop/", env!("CARGO_PKG_VERSION"));
 
-/// The sources' HTTP client: reqwest with a 30 s timeout, on rustls's ring provider. It
+/// The sources' HTTP client: reqwest with a 30 s timeout, on rustls with aws-lc-rs. It
 /// honours `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` as Go's client does; tests that `resolve`
 /// a host to a fake server add `.no_proxy()` (`docs/decisions/2026-12-18-95-nyaa-source.md`).
 pub fn http_client() -> reqwest::ClientBuilder {
-    // reqwest's rustls-no-provider needs a process-wide provider; another one may already be
-    // installed, which is fine. ring is deprecated in rustls 0.23.48 but is the only provider
-    // that builds without cmake (docs/decisions/2026-12-17-68-anilist-client.md).
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder().timeout(std::time::Duration::from_secs(30))
 }
 

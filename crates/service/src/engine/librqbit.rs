@@ -132,10 +132,6 @@ impl LibrqbitEngine {
     /// # Errors
     /// `Failed` when the runtime or the session (its listener, DHT or store) does not start.
     pub fn start(opts: LibrqbitOptions) -> Result<LibrqbitEngine, Error> {
-        // librqbit's tracker HTTPS goes through rustls; install ring as the process default as
-        // `source::http_client` does, whichever starts first.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()

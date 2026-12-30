@@ -791,12 +791,6 @@ impl Client {
     /// When the HTTP client cannot be built (no TLS backend), as `reqwest::Client::new` does.
     #[must_use]
     pub fn new(o: Options) -> Client {
-        // reqwest's rustls-no-provider needs a process-wide provider; another one may already
-        // be installed, which is fine.
-        // ring is deprecated in rustls 0.23.48 (no post-quantum key exchange) but is the only
-        // provider that builds without cmake (docs/decisions/2026-12-17-68-anilist-client.md).
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()
