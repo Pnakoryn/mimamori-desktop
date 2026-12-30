@@ -17,6 +17,7 @@ use mimamori_service::views::{self, EpisodeRow, EpisodeState, SeriesPage, YourEn
 use mimamori_service::{approval, ledger};
 
 use super::{Action, Route, narrow, status_label};
+use crate::finder::{Act, Entry};
 use crate::keys::Shortcut;
 use crate::{frame, theme};
 
@@ -666,6 +667,68 @@ impl State {
             .map(|r| r.ep)
             .filter(|&ep| i64::from(ep) > d.page.progress)
             .min()
+    }
+
+    /// The episode after the progress, when it has aired and the series is on the list.
+    fn next_unwatched(&self) -> Option<u32> {
+        let d = self.data.as_ref()?;
+        let ep = u32::try_from(d.page.progress + 1).ok()?;
+        let aired = d.episodes.iter().any(|r| {
+            r.ep == ep && !matches!(r.state, EpisodeState::Airs { .. } | EpisodeState::Unknown)
+        });
+        (aired && !d.page.list_status.is_empty()).then_some(ep)
+    }
+
+    /// What the finder offers on this page, the likeliest first.
+    #[must_use]
+    pub fn finder_actions(&self) -> Vec<Entry> {
+        let Some(d) = &self.data else {
+            return Vec::new();
+        };
+        let (series_id, title) = (self.id, d.page.title.as_str());
+        let mut all = Vec::new();
+        if let Some(ep) = self.next_on_disk() {
+            let name = format!("Play episode {ep}");
+            let act = Act::Play { series_id, ep };
+            all.push(Entry::action(act, &name, title, Some("Play next")));
+        }
+        if let Some(ep) = self.next_unwatched() {
+            let name = format!("Mark episode {ep} watched");
+            let act = Act::Watched { series_id, ep };
+            all.push(Entry::action(act, &name, title, None));
+        }
+        if d.page.folder.is_some() {
+            all.push(Entry::action(
+                Act::OpenFolder(series_id),
+                "Open folder",
+                title,
+                None,
+            ));
+        }
+        all
+    }
+
+    /// The other lists the finder can move the series to.
+    #[must_use]
+    pub fn finder_statuses(&self) -> Vec<Entry> {
+        let Some(d) = &self.data else {
+            return Vec::new();
+        };
+        let now = d.page.list_status.as_str();
+        let verb = if now.is_empty() { "Add" } else { "Move" };
+        STATUSES
+            .into_iter()
+            .filter(|s| *s != now)
+            .map(|status| {
+                let name = format!("{verb} to {}", status_label(status));
+                let act = Act::Status {
+                    series_id: self.id,
+                    status,
+                };
+                let also = (status == "CURRENT").then_some("Follow");
+                Entry::action(act, &name, &d.page.title, also)
+            })
+            .collect()
     }
 
     fn play(&self) -> Action<Request> {

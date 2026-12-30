@@ -21,7 +21,7 @@ Decided in #6 (2026-12-13) from the Taiga gap list (`docs/research/taiga-gap.md`
 
 ### Later
 - MyAnimeList and Kitsu as list services: the release right after the first ([decision](decisions/2026-12-13-6-list-services.md)).
-- Stats, history, organise and rename files, Discord status, start with the OS, quality upgrades and replacing a file on request (#95), the airing week guide, AnimeTosho and Torznab sources, self-installing updates, VLC (and other players), localisation, importing a mimamori database, archiving a finished series' folder to another drive, actions in the finder (#3).
+- Stats, history, organise and rename files, Discord status, start with the OS, quality upgrades and replacing a file on request (#95), the airing week guide, AnimeTosho and Torznab sources, self-installing updates, VLC (and other players), localisation, importing a mimamori database, archiving a finished series' folder to another drive.
 
 ### Not planned
 - Detecting video on streaming sites; IRC and HTTP announcements; XML list import and export; external torrent clients (qBittorrent, Transmission, Deluge); several accounts per service.
