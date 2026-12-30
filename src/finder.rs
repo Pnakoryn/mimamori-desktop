@@ -146,13 +146,13 @@ impl Entry {
         e
     }
 
-    /// The best score of its names, and the note that goes with it.
-    fn find(&self, query: &Key) -> Option<(i32, &str)> {
-        let own = self.key.score(query).map(|s| (s, self.note.as_str()));
+    /// The best score of its names, whether that is the name shown, and the note that goes with it.
+    fn find(&self, query: &Key) -> Option<(i32, bool, &str)> {
+        let own = self.key.score(query).map(|s| (s, true, self.note.as_str()));
         let other = self
             .others
             .iter()
-            .filter_map(|(t, k)| Some((k.score(query)?, t.as_str())))
+            .filter_map(|(t, k)| Some((k.score(query)?, false, t.as_str())))
             .max_by_key(|o| o.0);
         // Its own name wins a tie.
         match (own, other) {
@@ -296,20 +296,23 @@ impl State {
         let mut kinds: Vec<(i32, Vec<Hit>)> = Kind::ALL
             .into_iter()
             .filter_map(|k| {
-                let mut found: Vec<(i32, &Entry, &str)> = self
+                let mut found: Vec<(i32, bool, &Entry, &str)> = self
                     .entries
                     .iter()
                     .filter(|e| e.target.kind() == k)
-                    .filter_map(|e| e.find(&query).map(|(score, note)| (score, e, note)))
+                    .filter_map(|e| {
+                        e.find(&query)
+                            .map(|(score, own, note)| (score, own, e, note))
+                    })
                     .collect();
                 // Of equal matches, one in the name shown comes first, then the shorter name;
                 // actions keep their order, the likeliest first.
-                found.sort_by_key(|(score, e, note)| {
+                found.sort_by_key(|(score, own, e, _)| {
                     let len = if k == Kind::Actions { 0 } else { e.name.len() };
-                    (Reverse(*score), *note != e.note, len)
+                    (Reverse(*score), !own, len)
                 });
                 let best = found.first()?.0;
-                let hits = found.iter().take(k.most()).map(|(_, e, n)| e.hit(n));
+                let hits = found.iter().take(k.most()).map(|(_, _, e, n)| e.hit(n));
                 Some((best, hits.collect()))
             })
             .collect();
@@ -510,6 +513,13 @@ mod tests {
     #[test]
     fn actions_are_found_but_never_beat_a_place_on_a_tie() {
         let act = |q| first(q).map(|h| h.0);
+        let play = Act::Play {
+            series_id: 1,
+            ep: 5,
+        };
+        assert_eq!(act("play"), Some(Target::Action(play)), "not the player");
+        assert_eq!(act("play e"), Some(Target::Action(play)));
+        assert_eq!(act("player"), Some(Target::Setting("Player")));
         assert_eq!(act("check"), Some(Target::Action(Act::CheckNow)));
         assert_eq!(act("sync"), Some(Target::Action(Act::CheckNow)));
         assert_eq!(act("rescan"), Some(Target::Action(Act::Rescan)));
