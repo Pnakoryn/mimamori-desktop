@@ -10,6 +10,7 @@ use mimamori_service::views::{self, AskItem, UpNextItem};
 use mimamori_service::{approval, dispatch, store};
 
 use super::{Action, Route, narrow, pair};
+use crate::finder::{Act, Entry};
 use crate::{frame, theme};
 
 const CLOSED: &str = "The service has stopped.";
@@ -201,6 +202,18 @@ impl State {
                     title: r.title.clone(),
                 })
             })
+    }
+
+    /// What the finder offers here: play the first ready episode, as Enter does.
+    #[must_use]
+    pub fn finder_action(&self) -> Option<Entry> {
+        let r = self.data.as_ref()?.ready.first()?;
+        let act = Act::Play {
+            series_id: r.series_id,
+            ep: r.next_ep,
+        };
+        let name = format!("Play episode {}", r.next_ep);
+        Some(Entry::action(act, &name, &r.title, Some("Play next")))
     }
 
     fn ask(&self, i: usize) -> Option<&AskItem> {

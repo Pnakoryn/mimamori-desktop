@@ -132,10 +132,12 @@ Keys typed into a text box never trigger a shortcut.
 
 ### Finder
 
-`Ctrl+K` opens a box over the dimmed page, on every screen but the first-run setup. A few letters find a **series** (by any stored title: romaji, English, Japanese, synonyms), a **screen** or a **setting**. It searches only what is stored, so it works offline; new series are found on Search.
+`Ctrl+K` opens a box over the dimmed page, on every screen but the first-run setup. A few letters find a **series** (by any stored title: romaji, English, Japanese, synonyms), a **screen** or a **setting**, and it can **do** what a button does (below). It searches only what is stored, so it works offline; new series are found on Search.
 
 - The letters have to appear in order, not next to each other: "aot" finds Attack on Titan. Several words may come in any order, and "s2", "2nd season" and "II" are the same.
-- Results are grouped by kind, the kind of the best match first. A series found by another title says which one. With an empty box the six screens show.
+- Results are grouped by kind, the kind of the best match first. A series found by another title says which one. With an empty box the six screens and the first three actions show.
 - The arrow keys move, `Enter` opens, `Esc`, `Ctrl+K` or a click beside the box closes. The mouse works too.
 - A series keeps **Back**; a screen or setting starts over, as a click in the sidebar does. The settings page scrolls to the row, which stays marked until the page is left.
-- It only goes places: actions such as Check now are a later step (#3).
+- **Actions, everywhere:** Check now (AniList, library and new releases), Pause or Resume downloads, Rescan library. The message bar says when a check or a rescan starts and how it ended.
+- **Actions, on this page:** on Up next, play the first ready episode; on a series page, play the next episode, mark the next aired one watched, open the folder, and move the series to another list ("follow" finds Watching). They do exactly what the page's own buttons do, and the page stays.
+- Of equally good matches a place comes before an action, and pausing the downloads before the list Paused, so `Enter` does not do something by surprise. If the page changed while the finder was open and the action no longer fits, nothing is done and the message bar says so.

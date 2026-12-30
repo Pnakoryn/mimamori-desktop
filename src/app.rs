@@ -10,6 +10,7 @@ use mimamori_service::app::{AppEvent, Closed, Events, Handle, StartOptions};
 use mimamori_service::app_settings::AppSettings;
 use mimamori_service::engine::managed::{RowState, Snapshot};
 use mimamori_service::orchestrator::Kind;
+use mimamori_service::orchestrator::scheduler::Command;
 use mimamori_service::paths::Dirs;
 use mimamori_service::update::{self, Newer};
 use mimamori_service::views::{self, Counts};
@@ -17,7 +18,7 @@ use mimamori_service::{listsync, login, store};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::events::{self, Rx};
-use crate::finder::{self, Outcome, Target};
+use crate::finder::{self, Act, Outcome, Target};
 use crate::frame::{self, Sidebar};
 use crate::keys::{self, Shortcut};
 use crate::notify;
@@ -62,6 +63,8 @@ pub struct App {
     screens: Screens,
     /// Open while there is one.
     finder: Option<finder::State>,
+    /// The run the user asked for, until it ends.
+    asked: Option<Kind>,
     handle: Handle,
     events: Shared<AppEvent>,
     show: Shared<()>,
@@ -197,6 +200,7 @@ impl App {
             message: String::new(),
             screens: Screens::default(),
             finder: None,
+            asked: None,
             handle,
             events,
             show,
@@ -265,6 +269,15 @@ impl App {
                 if matches!(kind, Kind::Sync | Kind::Run) {
                     self.sync_failed = error.is_some();
                     self.refresh_sync();
+                }
+                if self.asked == Some(*kind) {
+                    self.asked = None;
+                    self.message = match (error, kind) {
+                        (Some(e), Kind::Scan) => format!("The rescan failed: {e}"),
+                        (Some(e), _) => format!("The check failed: {e}"),
+                        (None, Kind::Scan) => "Library rescanned.".to_owned(),
+                        (None, _) => "Check finished.".to_owned(),
+                    };
                 }
                 tasks.push(self.counts());
             }
@@ -656,8 +669,68 @@ impl App {
                 self.screens.settings.mark(Some(name));
                 return t;
             }
+            Outcome::Open(Target::Action(a)) => {
+                self.finder = None;
+                return self.act_on(a);
+            }
         }
         self.enter()
+    }
+
+    /// The actions the finder offers on this page.
+    fn actions(&self) -> Vec<finder::Entry> {
+        let mut all = match self.history.current() {
+            Route::UpNext => self.screens.up_next.finder_action().into_iter().collect(),
+            Route::Series(_) => self.screens.series.finder_actions(),
+            _ => Vec::new(),
+        };
+        all.extend(finder::everywhere(self.paused_all));
+        // Last, so that "pause" means the downloads before the list "Paused".
+        if matches!(self.history.current(), Route::Series(_)) {
+            all.extend(self.screens.series.finder_statuses());
+        }
+        all
+    }
+
+    /// Does what the finder offered, as the page's own button would.
+    fn act_on(&mut self, a: Act) -> Task<Message> {
+        // The player or a run may have changed the page while the finder was open.
+        let there = Target::Action(a);
+        if !self.actions().iter().any(|e| e.target() == there) {
+            "This changed meanwhile; nothing was done.".clone_into(&mut self.message);
+            return Task::none();
+        }
+        let m = match a {
+            Act::Play { .. } if *self.history.current() == Route::UpNext => {
+                Message::UpNext(up_next::Message::Play(0))
+            }
+            Act::Play { ep, .. } => Message::Series(series::Message::PlayEpisode(ep)),
+            Act::Watched { .. } => Message::Series(series::Message::Step(1)),
+            Act::Status { status, .. } => Message::Series(series::Message::Status(status)),
+            Act::OpenFolder(_) => Message::Series(series::Message::OpenFolder),
+            Act::PauseAll => Message::Tray(Arc::new(TrayMsg::PauseAll)),
+            Act::ResumeAll => Message::Tray(Arc::new(TrayMsg::ResumeAll)),
+            Act::CheckNow => {
+                self.ask(Kind::Run, Command::CheckNow, "Checking now…");
+                return Task::none();
+            }
+            Act::Rescan => {
+                let scan = Command::Run {
+                    kind: Kind::Scan,
+                    series_ids: Vec::new(),
+                };
+                self.ask(Kind::Scan, scan, "Rescanning the library…");
+                return Task::none();
+            }
+        };
+        self.update(m)
+    }
+
+    /// Starts a run and says so; its end is said when it comes.
+    fn ask(&mut self, kind: Kind, c: Command, said: &str) {
+        self.handle.command(c);
+        self.asked = Some(kind);
+        said.clone_into(&mut self.message);
     }
 
     fn shortcut(&mut self, s: Shortcut) -> Task<Message> {
@@ -672,7 +745,7 @@ impl App {
                 Task::batch([t, operation::focus(search::BOX)])
             }
             Shortcut::Finder => {
-                self.finder = Some(finder::State::new());
+                self.finder = Some(finder::State::new(self.actions()));
                 Task::batch([
                     operation::focus(finder::BOX),
                     finder::load(&self.handle).map(Message::Finder),

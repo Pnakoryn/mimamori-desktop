@@ -278,7 +278,10 @@ impl Running {
                 None => std::thread::sleep(Duration::from_millis(50)),
             }
         }
-        panic!("{text:?} never showed");
+        panic!(
+            "{text:?} never showed; the message is {:?}",
+            self.app.message
+        );
     }
 }
 
@@ -379,6 +382,61 @@ fn the_finder_goes_to_a_series_and_a_screen() {
     assert_eq!(*r.app.history.current(), Route::UpNext);
     r.find("downl");
     assert_eq!(*r.app.history.current(), Route::Downloads);
+}
+
+#[test]
+fn the_finder_acts_on_the_page() {
+    let mut r = boot("finder-actions", true, false);
+    let progress = |r: &Running| {
+        let st = Store::open(&Dirs::under(&r.dir).db()).expect("store");
+        views::series_page(st.conn(), &r.dir, 7, 0)
+            .expect("page")
+            .map(|p| (p.list_status, p.progress))
+    };
+    {
+        let st = Store::open(&Dirs::under(&r.dir).db()).expect("store");
+        st.conn()
+            .execute_batch(
+                "INSERT INTO series (id, title_romaji, episodes, airing_status, updated_at)
+                 VALUES (7, 'Sousou no Frieren', 2, 'FINISHED', 0);
+                 INSERT INTO external_ids
+                 (namespace, external_id, series_id, source, entry, updated_at)
+                 VALUES ('anilist', '7', 7, 'sync', 1, 0);",
+            )
+            .expect("series");
+    }
+    r.find("frieren");
+    // Not on the list yet, so there is no episode to mark.
+    r.find("follow");
+    assert_eq!(progress(&r), Some(("CURRENT".into(), 0)));
+    r.find("mark");
+    assert_eq!(progress(&r), Some(("CURRENT".into(), 1)));
+    assert_eq!(*r.app.history.current(), Route::Series(7), "the page stays");
+
+    // Offered while the finder was open, but marked by the player meanwhile.
+    let late = Act::Watched {
+        series_id: 7,
+        ep: 1,
+    };
+    r.press(
+        keyboard::Key::Character("k".into()),
+        keyboard::Modifiers::COMMAND,
+    );
+    r.send(Message::Finder(finder::Message::Open(Target::Action(late))));
+    assert_eq!(progress(&r), Some(("CURRENT".into(), 1)));
+    assert!(r.shows("This changed meanwhile; nothing was done."));
+
+    r.find("pause");
+    let status = progress(&r).map(|p| p.0);
+    assert_eq!(status.as_deref(), Some("CURRENT"), "it is the downloads");
+
+    r.find("rescan");
+    assert!(r.shows("Rescanning the library…"));
+    r.wait_for("Library rescanned.");
+    r.find("check now");
+    assert!(r.shows("Checking now…"));
+    // The test app has no sources.
+    r.wait_for("The check failed: plan: no release source configured");
 }
 
 #[test]

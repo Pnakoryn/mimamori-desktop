@@ -1,5 +1,5 @@
 //! The finder (docs/UI.md "Finder"): a box over the page that goes to a series, a screen or a
-//! setting by a few of its letters. It searches only what is stored.
+//! setting, or does something, by a few letters. It searches only what is stored.
 
 use std::cmp::Reverse;
 
@@ -23,6 +23,29 @@ pub enum Target {
     Series(i64),
     Screen(Nav),
     Setting(&'static str),
+    Action(Act),
+}
+
+/// Something the finder can do: what a button does on this page, or anywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Play {
+        series_id: i64,
+        ep: u32,
+    },
+    Watched {
+        series_id: i64,
+        ep: u32,
+    },
+    Status {
+        series_id: i64,
+        status: &'static str,
+    },
+    OpenFolder(i64),
+    CheckNow,
+    Rescan,
+    PauseAll,
+    ResumeAll,
 }
 
 impl Target {
@@ -31,6 +54,7 @@ impl Target {
             Target::Series(_) => Kind::Series,
             Target::Screen(_) => Kind::Screens,
             Target::Setting(_) => Kind::Settings,
+            Target::Action(_) => Kind::Actions,
         }
     }
 }
@@ -40,24 +64,27 @@ enum Kind {
     Series,
     Screens,
     Settings,
+    Actions,
 }
 
 impl Kind {
-    const ALL: [Kind; 3] = [Kind::Series, Kind::Screens, Kind::Settings];
+    /// Of equally good matches the first kind wins: going somewhere before doing something.
+    const ALL: [Kind; 4] = [Kind::Series, Kind::Screens, Kind::Settings, Kind::Actions];
 
     fn label(self) -> &'static str {
         match self {
             Kind::Series => "Series",
             Kind::Screens => "Screens",
             Kind::Settings => "Settings",
+            Kind::Actions => "Actions",
         }
     }
 
     /// How many results it shows: together they fit on a small screen without scrolling.
     fn most(self) -> usize {
         match self {
-            Kind::Series => 6,
-            Kind::Screens | Kind::Settings => 3,
+            Kind::Series => 5,
+            Kind::Screens | Kind::Settings | Kind::Actions => 3,
         }
     }
 }
@@ -83,6 +110,22 @@ impl Entry {
             key: Key::new(name),
             others: Vec::new(),
         }
+    }
+
+    /// An action, found by `also` too.
+    #[must_use]
+    pub fn action(act: Act, name: &str, note: &str, also: Option<&str>) -> Self {
+        let mut e = Self::new(Target::Action(act), name, note);
+        e.others = also
+            .map(|t| (t.to_owned(), Key::new(t)))
+            .into_iter()
+            .collect();
+        e
+    }
+
+    #[must_use]
+    pub fn target(&self) -> Target {
+        self.target
     }
 
     #[must_use]
@@ -117,6 +160,25 @@ impl Entry {
             (a, b) => a.or(b),
         }
     }
+}
+
+/// The actions that every page has.
+#[must_use]
+pub fn everywhere(paused_all: bool) -> [Entry; 3] {
+    [
+        Entry::action(
+            Act::CheckNow,
+            "Check now",
+            "AniList, library and new releases",
+            Some("Sync"),
+        ),
+        if paused_all {
+            Entry::action(Act::ResumeAll, "Resume downloads", "", None)
+        } else {
+            Entry::action(Act::PauseAll, "Pause downloads", "", None)
+        },
+        Entry::action(Act::Rescan, "Rescan library", "", None),
+    ]
 }
 
 /// The screens and the settings, which are always there.
@@ -165,13 +227,14 @@ pub struct State {
 }
 
 impl State {
-    /// A finder with the screens and settings; the series come with [`load`].
+    /// A finder with the screens, the settings and these actions; the series come with [`load`].
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(actions: Vec<Entry>) -> Self {
         let mut s = Self {
             entries: fixed(),
             ..Self::default()
         };
+        s.entries.extend(actions);
         s.search();
         s
     }
@@ -217,14 +280,14 @@ impl State {
         Outcome::Nothing
     }
 
-    /// Fills the results for the text in the box; without a text, the screens.
+    /// Fills the results for the text in the box; without a text, the screens and
+    /// the first actions.
     fn search(&mut self) {
         self.picked = 0;
         if self.query.trim().is_empty() {
-            self.hits = self
-                .entries
-                .iter()
-                .filter(|e| e.target.kind() == Kind::Screens)
+            let of = |k| self.entries.iter().filter(move |e| e.target.kind() == k);
+            self.hits = of(Kind::Screens)
+                .chain(of(Kind::Actions).take(Kind::Actions.most()))
                 .map(|e| e.hit(&e.note))
                 .collect();
             return;
@@ -239,9 +302,11 @@ impl State {
                     .filter(|e| e.target.kind() == k)
                     .filter_map(|e| e.find(&query).map(|(score, note)| (score, e, note)))
                     .collect();
-                // Of equal matches, one in the name shown comes first, then the shorter name.
+                // Of equal matches, one in the name shown comes first, then the shorter name;
+                // actions keep their order, the likeliest first.
                 found.sort_by_key(|(score, e, note)| {
-                    (Reverse(*score), *note != e.note, e.name.len())
+                    let len = if k == Kind::Actions { 0 } else { e.name.len() };
+                    (Reverse(*score), *note != e.note, len)
                 });
                 let best = found.first()?.0;
                 let hits = found.iter().take(k.most()).map(|(_, e, n)| e.hit(n));
@@ -256,11 +321,14 @@ impl State {
     /// The box and its results over a dimmed page.
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        let input = text_input("Go to a series, a screen or a setting", &self.query)
-            .id(BOX)
-            .on_input(Message::Input)
-            .size(theme::T_LG)
-            .padding(theme::S3);
+        let input = text_input(
+            "Go to a series, screen or setting, or do something",
+            &self.query,
+        )
+        .id(BOX)
+        .on_input(Message::Input)
+        .size(theme::T_LG)
+        .padding(theme::S3);
         let mut list = Column::new();
         let mut kind = None;
         for (i, h) in self.hits.iter().enumerate() {
@@ -370,7 +438,13 @@ mod tests {
     }
 
     fn finder(query: &str) -> State {
-        let mut s = State::new();
+        let play = Act::Play {
+            series_id: 1,
+            ep: 5,
+        };
+        let mut actions = vec![Entry::action(play, "Play episode 5", "Frieren", None)];
+        actions.extend(everywhere(false));
+        let mut s = State::new(actions);
         s.update(Message::Loaded(Ok(vec![
             series(
                 1,
@@ -421,10 +495,28 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_box_offers_the_screens() {
+    fn an_empty_box_offers_the_screens_and_the_first_actions() {
         let s = finder("  ");
         let targets: Vec<_> = s.hits.iter().map(|h| h.target).collect();
-        assert_eq!(targets, Nav::ALL.map(Target::Screen));
+        assert_eq!(targets[..6], Nav::ALL.map(Target::Screen));
+        let play = Act::Play {
+            series_id: 1,
+            ep: 5,
+        };
+        let acts = [play, Act::CheckNow, Act::PauseAll].map(Target::Action);
+        assert_eq!(targets[6..], acts, "the page's own come first");
+    }
+
+    #[test]
+    fn actions_are_found_but_never_beat_a_place_on_a_tie() {
+        let act = |q| first(q).map(|h| h.0);
+        assert_eq!(act("check"), Some(Target::Action(Act::CheckNow)));
+        assert_eq!(act("sync"), Some(Target::Action(Act::CheckNow)));
+        assert_eq!(act("rescan"), Some(Target::Action(Act::Rescan)));
+        assert_eq!(act("pause"), Some(Target::Action(Act::PauseAll)));
+        assert_eq!(act("downloads"), Some(Target::Screen(Nav::Downloads)));
+        let resume = everywhere(true).map(|e| e.target());
+        assert!(resume.contains(&Target::Action(Act::ResumeAll)));
     }
 
     #[test]
@@ -435,7 +527,7 @@ mod tests {
         assert_eq!(s.press(&named(Named::ArrowUp), none), Outcome::Nothing);
         assert_eq!(
             s.press(&named(Named::Enter), none),
-            Outcome::Open(Target::Screen(Nav::Settings)),
+            Outcome::Open(Target::Action(Act::PauseAll)),
             "up from the first goes to the last"
         );
         s.press(&named(Named::ArrowDown), none);

@@ -383,7 +383,7 @@ fn finders(dir: &Path, st: &settings::State) {
         ("finder-found", "fr"),
         ("finder-none", "zzz"),
     ] {
-        let mut f = finder::State::new();
+        let mut f = finder::State::new(finder::everywhere(false).into());
         let series = |id, title: &str, other: &str, status: &str| {
             finder::Entry::series(SeriesNames {
                 series_id: id,
